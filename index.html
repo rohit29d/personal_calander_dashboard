@@ -1,0 +1,888 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, user-scalable=no">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; worker-src 'self'; connect-src 'self' https://script.google.com https://script.googleusercontent.com">
+<title>Wall calendar</title>
+<style>
+/* A printed wall calendar: black condensed numerals, red Sundays, blue ballpoint crosses.
+   Sizes are in rem; the script scales the root size to the screen. */
+:root {
+  --paper: #f3f5f6;
+  --sheet: #ffffff;
+  --ink: #16191d;
+  --soft: #59616b;
+  --rule: #ccd2d8;
+  --red: #c8201c;
+  --on-red: #ffffff;
+  --pen: #1f46b8;
+  --press: #e4e9ee;
+}
+.evening {
+  --paper: #14171b;
+  --sheet: #1b1f24;
+  --ink: #d5d9de;
+  --soft: #929ba6;
+  --rule: #343b44;
+  --red: #e5645c;
+  --on-red: #14171b;
+  --pen: #7f9df0;
+  --press: #2a3038;
+}
+* { box-sizing: border-box; margin: 0; padding: 0; -webkit-tap-highlight-color: transparent; }
+html, body { overflow: hidden; background: var(--paper); }
+body {
+  position: relative;
+  color: var(--ink);
+  font-family: Roboto, "Helvetica Neue", Arial, sans-serif;
+  line-height: 1.3;
+  -webkit-user-select: none; user-select: none;
+}
+button, input, select { font: inherit; color: inherit; }
+button { background: none; border: 0; cursor: pointer; touch-action: manipulation; }
+button:focus-visible, input:focus-visible, select:focus-visible { outline: .19rem solid var(--pen); outline-offset: .1rem; }
+[hidden] { display: none !important; }
+.num, .head { font-family: sans-serif-condensed, "Roboto Condensed", "Arial Narrow", sans-serif; font-weight: 700; }
+
+/* ---------- Layout ---------- */
+#app { position: absolute; top: .75rem; right: .75rem; bottom: .75rem; left: .75rem; display: flex; }
+#today { width: 20.5rem; flex: none; padding: .5rem 1.5rem 0 .5rem; display: flex; flex-direction: column; }
+#month { flex: 1; min-width: 0; display: flex; flex-direction: column; }
+.portrait #app { flex-direction: column; }
+.portrait #today { width: auto; height: 19rem; flex-direction: row; padding: .25rem .25rem 1rem; }
+.portrait #dayblock { width: 18rem; flex: none; }
+
+/* ---------- Today ---------- */
+#clock { font-size: 2.5rem; line-height: 1; font-variant-numeric: tabular-nums; }
+#weekday { font-size: 2rem; line-height: 1.1; margin-top: 1.25rem; }
+#bigday { font-size: 11rem; line-height: .86; letter-spacing: -.02em; margin-left: -.05em; }
+#today.sunday #weekday, #today.sunday #bigday { color: var(--red); }
+.portrait #weekday { margin-top: .75rem; }
+.portrait #bigday { font-size: 10rem; }
+#agenda { flex: 1; min-height: 0; overflow-y: auto; margin-top: 1.25rem; padding-right: .25rem; }
+.portrait #agenda { margin-top: 0; }
+#agenda h2 { font-size: 1.05rem; font-weight: 700; margin: 1.1rem 0 .3rem; }
+#agenda h2:first-child { margin-top: 0; }
+.row { display: flex; padding: .4rem 0; font-size: 1.1rem; }
+.row .when { width: 5.4rem; flex: none; color: var(--soft); font-variant-numeric: tabular-nums; }
+.row .what { flex: 1; min-width: 0; padding-left: .6rem; border-left: .25rem solid var(--rule); overflow-wrap: break-word; word-wrap: break-word; }
+.row.past { opacity: .5; }
+.row.now .what { font-weight: 700; }
+.none { color: var(--soft); font-size: 1.05rem; }
+
+/* ---------- Month ---------- */
+#bar { display: flex; align-items: center; height: 3.75rem; flex: none; }
+#title { font-size: 2.5rem; line-height: 1; flex: 1; }
+#bar button { min-width: 3.5rem; height: 3.5rem; border-radius: .25rem; font-size: 1.1rem; }
+#bar svg, #gear svg { width: 1.6rem; height: 1.6rem; display: block; margin: auto; fill: none; stroke: currentColor; stroke-width: 2; }
+#back { padding: 0 1rem; font-weight: 700; }
+button:active { background: var(--press); }
+#names { display: flex; flex: none; border-bottom: .19rem solid var(--ink); }
+#names div { flex: 1; width: 0; padding: .2rem .5rem .3rem; font-size: 1.05rem; }
+.sun { color: var(--red); }
+#grid { flex: 1; min-height: 0; display: flex; flex-direction: column; background: var(--sheet); }
+.week { flex: 1; min-height: 0; display: flex; }
+.day {
+  flex: 1; width: 0; position: relative; overflow: hidden; text-align: left;
+  display: flex; flex-direction: column; justify-content: flex-start; align-items: stretch;
+  padding: .3rem .45rem; border-right: 1px solid var(--rule); border-bottom: 1px solid var(--rule);
+}
+.day:first-child { border-left: 1px solid var(--rule); }
+.day:focus-visible { outline-offset: -.2rem; }
+.day .num { font-size: 2.1rem; line-height: 1; flex: none; }
+.day.out .num, .day.out .line { opacity: .38; }
+.day.is-today .num { background: var(--red); color: var(--on-red); align-self: flex-start; padding: .1rem .4rem; margin: -.1rem 0 0 -.2rem; border-radius: .15rem; }
+.line { font-size: .92rem; line-height: 1.25; margin-top: .2rem; padding-left: .35rem; border-left: .2rem solid var(--rule); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; flex: none; }
+.more { font-size: .88rem; color: var(--soft); margin-top: .15rem; flex: none; }
+.crossed .line, .crossed .more { opacity: .55; }
+.cross { position: absolute; top: 0; left: 0; width: 100%; height: 100%; pointer-events: none; fill: none; stroke: var(--pen); stroke-width: .28rem; stroke-linecap: round; }
+.cross path { vector-effect: non-scaling-stroke; }
+.fresh path { stroke-dasharray: 900; stroke-dashoffset: 900; animation: draw .5s ease-out forwards; }
+.fresh path + path { animation-delay: .16s; }
+@keyframes draw { to { stroke-dashoffset: 0; } }
+#foot { display: flex; align-items: center; height: 2.6rem; flex: none; font-size: 1rem; color: var(--soft); }
+#status { flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+#status.bad { color: var(--red); font-weight: 700; }
+#gear { width: 3.25rem; height: 2.6rem; flex: none; }
+
+/* ---------- Panels ---------- */
+#shade { position: absolute; top: 0; right: 0; bottom: 0; left: 0; background: rgba(8, 11, 15, .55); z-index: 5; }
+.panel {
+  position: absolute; z-index: 6; top: 1.25rem; left: 50%; width: 40rem; margin-left: -20rem; max-height: calc(100% - 2.5rem);
+  overflow-y: auto; background: var(--sheet); border-radius: .4rem; padding: 1.5rem 1.75rem;
+}
+.panel h1 { font-size: 2.1rem; line-height: 1.1; }
+.top { display: flex; align-items: center; margin-bottom: 1rem; }
+.top h1 { flex: 1; }
+.btn { min-height: 3.25rem; padding: 0 1.25rem; border: .12rem solid var(--ink); border-radius: .25rem; font-size: 1.1rem; font-weight: 700; }
+.btn.main { background: var(--pen); border-color: var(--pen); color: var(--sheet); }
+.btn.plain { border-color: transparent; }
+.btn:disabled { opacity: .5; }
+.field { margin-top: 1rem; }
+.field label, .pair label { display: block; font-size: 1rem; margin-bottom: .3rem; color: var(--soft); }
+input, select { width: 100%; height: 3.25rem; padding: 0 .9rem; font-size: 1.15rem; background: var(--paper); border: 1px solid var(--soft); border-radius: .25rem; -webkit-user-select: text; user-select: text; }
+.pair { display: flex; margin-top: 1rem; align-items: flex-end; }
+.pair > * { flex: 1; margin-right: .75rem; }
+.pair > *:last-child { margin-right: 0; }
+.seg { display: flex; }
+.seg button { flex: 1; height: 3.25rem; border: 1px solid var(--soft); font-size: 1.1rem; }
+.seg button:first-child { border-radius: .25rem 0 0 .25rem; border-right: 0; }
+.seg button:last-child { border-radius: 0 .25rem .25rem 0; }
+.seg button[aria-pressed=true] { background: var(--ink); color: var(--sheet); font-weight: 700; }
+#items { margin-top: 1.25rem; }
+#items .row { align-items: center; min-height: 3rem; border-top: 1px solid var(--rule); }
+#items .row button { min-height: 3rem; padding: 0 .75rem; color: var(--red); font-weight: 700; }
+.msg { margin-top: 1rem; font-size: 1.05rem; }
+.msg.bad { color: var(--red); }
+.acts { display: flex; margin-top: 1.5rem; }
+.acts .btn { margin-right: .75rem; }
+.hint { font-size: 1.05rem; color: var(--soft); max-width: 34rem; }
+
+#toast { position: absolute; z-index: 7; bottom: 1.25rem; left: 50%; transform: translateX(-50%); display: flex; align-items: center; background: var(--ink); color: var(--sheet); border-radius: .3rem; padding-left: 1.25rem; font-size: 1.1rem; min-height: 3.5rem; max-width: 90%; }
+#toast span { padding-right: 1.25rem; }
+#toast button { height: 3.5rem; padding: 0 1.25rem; font-weight: 700; text-decoration: underline; }
+#toast button:active { background: none; }
+
+/* ---------- Night ---------- */
+#night { position: absolute; z-index: 10; top: 0; right: 0; bottom: 0; left: 0; background: #000; }
+#night div { position: absolute; color: #4a4f55; font-size: 4rem; line-height: 1; white-space: nowrap; }
+@media (prefers-reduced-motion: reduce) { .fresh path { animation: none; stroke-dashoffset: 0; } }
+</style>
+</head>
+<body>
+<div id="app">
+  <section id="today" aria-label="Today">
+    <div id="dayblock">
+      <div id="clock" class="num"></div>
+      <div id="weekday" class="head"></div>
+      <div id="bigday" class="num"></div>
+    </div>
+    <div id="agenda"></div>
+  </section>
+  <section id="month" aria-label="Month">
+    <div id="bar">
+      <h1 id="title" class="head"></h1>
+      <button id="back" hidden>Back to today</button>
+      <button id="prev" aria-label="Previous month"><svg viewBox="0 0 24 24"><path d="M15 4l-8 8 8 8"/></svg></button>
+      <button id="next" aria-label="Next month"><svg viewBox="0 0 24 24"><path d="M9 4l8 8-8 8"/></svg></button>
+    </div>
+    <div id="names"></div>
+    <div id="grid"></div>
+    <div id="foot">
+      <div id="status" role="status"></div>
+      <button id="gear" aria-label="Settings"><svg viewBox="0 0 24 24"><path d="M4 7h9M19 7h1M4 17h1M11 17h9"/><circle cx="16" cy="7" r="2.6"/><circle cx="8" cy="17" r="2.6"/></svg></button>
+    </div>
+  </section>
+</div>
+
+<div id="shade" hidden></div>
+
+<div id="sheet" class="panel" role="dialog" aria-labelledby="sheetTitle" hidden>
+  <div class="top"><h1 id="sheetTitle" class="head"></h1><button id="sheetCross" class="btn"></button><button id="sheetClose" class="btn plain">Close</button></div>
+  <form id="addForm">
+    <div class="seg" role="group" aria-label="What to add">
+      <button type="button" id="kindNote" aria-pressed="true">Note</button>
+      <button type="button" id="kindReminder" aria-pressed="false">Reminder</button>
+    </div>
+    <div class="pair">
+      <div><label for="text" id="textLabel">Note for this day</label><input id="text" maxlength="300" autocomplete="off"></div>
+      <div id="timeBox" style="flex:none;width:10rem" hidden><label for="time">Time</label><input id="time" type="time" value="09:00"></div>
+      <button class="btn main" style="flex:none" id="addBtn">Add note</button>
+    </div>
+  </form>
+  <div id="items"></div>
+</div>
+
+<div id="setup" class="panel" role="dialog" aria-labelledby="setupTitle" hidden>
+  <div class="top"><h1 id="setupTitle" class="head"></h1><button id="setupClose" class="btn plain">Close</button></div>
+  <p class="hint" id="setupHint">Paste the web app address and the key from your Apps Script. They are stored only on this tablet.</p>
+  <form id="setupForm">
+    <div class="field"><label for="url">Web app address</label><input id="url" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="https://script.google.com/macros/s/…/exec"></div>
+    <div class="field"><label for="key">Key</label><input id="key" autocomplete="off" autocapitalize="off" spellcheck="false"></div>
+    <div class="pair">
+      <div><label for="weekStart">Week starts on</label><select id="weekStart"><option value="0">Sunday</option><option value="1">Monday</option></select></div>
+      <div><label for="clock24">Clock</label><select id="clock24"><option value="0">12-hour</option><option value="1">24-hour</option></select></div>
+    </div>
+    <div class="pair">
+      <div><label for="evening">Dark colours from</label><input id="evening" type="time"></div>
+      <div><label for="nightFrom">Black screen from</label><input id="nightFrom" type="time"></div>
+      <div><label for="nightTo">Until</label><input id="nightTo" type="time"></div>
+    </div>
+    <p class="msg" id="setupMsg" role="alert" hidden></p>
+    <div class="acts"><button class="btn main" id="connect">Connect</button><button type="button" class="btn" id="demo">Try with sample data</button></div>
+  </form>
+</div>
+
+<div id="toast" role="status" hidden><span></span><button></button></div>
+<div id="night" hidden><div class="num"></div></div>
+
+<script>
+// Keeps the wall tablet on the newest published version. It is separate from the main script
+// so that a mistake in that script can still be fixed remotely.
+(function () {
+  'use strict';
+  if (location.protocol !== 'https:' && location.hostname !== 'localhost') return;  // opened as a file
+
+  var CHECK_MINUTES = 10, QUIET_MS = 60000;
+  var markup = shape(document);      // taken before the main script fills the page in
+  var touched = 0, running = null;
+
+  function shape(doc) {
+    var parts = [doc.head.innerHTML], nodes = doc.body.children;
+    for (var i = 0; i < nodes.length; i++) if (nodes[i].tagName !== 'SCRIPT') parts.push(nodes[i].outerHTML);
+    return parts.join('\n');
+  }
+  function code(doc) {
+    return Array.prototype.map.call(doc.scripts, function (s) { return s.textContent; }).join('\n');
+  }
+  function check() {
+    var x = new XMLHttpRequest();
+    x.open('GET', 'index.html?check=' + Date.now());
+    x.timeout = 30000;
+    x.onload = function () {
+      if (x.status !== 200 || !/<\/html>\s*$/.test(x.responseText)) return;
+      var doc = new DOMParser().parseFromString(x.responseText, 'text/html');
+      if (running === null) running = markup + code(document);
+      if (shape(doc) + code(doc) !== running) reloadWhenQuiet();
+    };
+    x.send();
+  }
+  function reloadWhenQuiet() {
+    var panel = document.getElementById('shade');
+    if (Date.now() - touched < QUIET_MS || (panel && !panel.hidden)) return;  // the next check tries again
+    location.reload();
+  }
+
+  document.addEventListener('pointerdown', function () { touched = Date.now(); }, true);
+  window.addEventListener('online', check);
+  setInterval(check, CHECK_MINUTES * 60000);
+  if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js');
+})();
+</script>
+<script>
+// Plain ES5 on purpose: the tablet's browser engine may be years old.
+(function () {
+  'use strict';
+
+  var SYNC_MINUTES = 5;
+  var HOLD_MS = 500;
+  var IDLE_MS = 90000;      // return to the current month after this long untouched
+  var NIGHT_WAKE_MS = 60000;
+  var DAYS = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
+  var MONTHS = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
+
+  function $(id) { return document.getElementById(id); }
+  function el(tag, cls, text) {
+    var n = document.createElement(tag);
+    if (cls) n.className = cls;
+    if (text !== undefined) n.textContent = text;
+    return n;
+  }
+  function pad(n) { return (n < 10 ? '0' : '') + n; }
+  function iso(d) { return d.getFullYear() + '-' + pad(d.getMonth() + 1) + '-' + pad(d.getDate()); }
+  function fromIso(s) { var p = s.split('-'); return new Date(+p[0], p[1] - 1, +p[2]); }
+  function plus(d, n) { return new Date(d.getFullYear(), d.getMonth(), d.getDate() + n); }
+  function load(name, fallback) {
+    try { return JSON.parse(localStorage.getItem('wall.' + name)) || fallback; } catch (e) { return fallback; }
+  }
+  function save(name, value) {
+    try { localStorage.setItem('wall.' + name, JSON.stringify(value)); } catch (e) { /* storage is off; keep going in memory */ }
+  }
+
+  /* ---------- State ---------- */
+
+  var settings = load('settings', {});
+  var defaults = { url: '', key: '', demo: false, weekStart: 0, clock24: 0, evening: '19:00', nightFrom: '23:00', nightTo: '06:00' };
+  for (var k in defaults) if (settings[k] === undefined) settings[k] = defaults[k];
+
+  var home = load('home', null);   // last answer that covers today, kept for when Wi-Fi is down
+  var away = null;                 // answer for another month being looked at
+  var queue = load('queue', []);   // changes not yet confirmed by Google
+  var view = firstOfMonth(new Date());
+  var openDay = null, kind = 'note';
+  var fresh = null, problem = '', syncing = false, again = false;
+  var lastTouch = Date.now(), lastMinute = '', lastDay = '', lastSync = 0;
+
+  function firstOfMonth(d) { return new Date(d.getFullYear(), d.getMonth(), 1); }
+  function connected() { return settings.demo || (settings.url && settings.key); }
+
+  /* ---------- Reading the data ---------- */
+
+  function covers(data, day) { return data && data.from <= day && day <= data.to; }
+  function dataFor(day) { return covers(home, day) ? home : covers(away, day) ? away : null; }
+
+  function isDone(day) {
+    for (var i = queue.length - 1; i >= 0; i--) {
+      if (queue[i].type === 'done' && queue[i].date === day) return queue[i].value;
+    }
+    var data = dataFor(day);
+    return !!data && data.done.indexOf(day) >= 0;
+  }
+
+  function eventsOn(day) {
+    var data = dataFor(day), out = [];
+    var start = fromIso(day).getTime(), end = plus(fromIso(day), 1).getTime();
+    (data ? data.events : []).forEach(function (ev) {
+      var hit = ev.allDay ? ev.from <= day && day <= ev.to
+        : ev.start < end && (ev.end > start || ev.start >= start);
+      if (hit && !beingRemoved(ev)) out.push(ev);
+    });
+    queue.forEach(function (op) {
+      if (op.date !== day) return;
+      if (op.type === 'note') out.push({ title: op.text, allDay: true, from: day, to: day, pending: op.id });
+      if (op.type === 'reminder') out.push({ title: op.text, start: op.at, end: op.at + 900000, pending: op.id });
+    });
+    return out.sort(function (a, b) {
+      if (!!a.allDay !== !!b.allDay) return a.allDay ? -1 : 1;
+      return a.allDay ? 0 : a.start - b.start;
+    });
+  }
+  function beingRemoved(ev) {
+    return ev.removable && queue.some(function (op) { return op.type === 'remove' && op.event === ev.removable.event; });
+  }
+
+  function clock(d, short) {
+    var h = d.getHours(), m = pad(d.getMinutes());
+    if (+settings.clock24) return pad(h) + ':' + m;
+    var h12 = h % 12 || 12;
+    if (short) return h12 + (m === '00' ? '' : ':' + m) + (h < 12 ? 'am' : 'pm');
+    return h12 + ':' + m + (h < 12 ? ' am' : ' pm');
+  }
+  function timeOn(ev, day) {
+    if (ev.allDay) return 'All day';
+    return ev.start < fromIso(day).getTime() ? 'Until ' + clock(new Date(ev.end), true) : clock(new Date(ev.start), true);
+  }
+  function nice(day) {
+    var d = fromIso(day);
+    return DAYS[d.getDay()] + ' ' + d.getDate() + ' ' + MONTHS[d.getMonth()];
+  }
+
+  /* ---------- Drawing ---------- */
+
+  function drawToday() {
+    var now = new Date(), day = iso(now), box = $('agenda');
+    $('clock').textContent = clock(now);
+    $('weekday').textContent = DAYS[now.getDay()];
+    $('bigday').textContent = now.getDate();
+    $('today').className = now.getDay() === 0 ? 'sunday' : '';
+    var scroll = box.scrollTop;
+    box.textContent = '';
+    if (!connected()) return;
+    for (var i = 0; i < 7; i++) {
+      var d = plus(now, i), name = iso(d), list = eventsOn(name);
+      if (i && !list.length) continue;
+      box.appendChild(el('h2', d.getDay() === 0 ? 'sun' : '', i === 0 ? 'Today' : i === 1 ? 'Tomorrow' : DAYS[d.getDay()] + ' ' + d.getDate()));
+      if (!list.length) box.appendChild(el('p', 'none', dataFor(day) ? 'Nothing planned' : 'Calendar not loaded yet'));
+      list.forEach(function (ev) {
+        var row = agendaRow(ev, name);
+        if (!i && !ev.allDay && ev.end <= now.getTime()) row.className += ' past';
+        else if (!i && !ev.allDay && ev.start <= now.getTime()) row.className += ' now';
+        box.appendChild(row);
+      });
+    }
+    box.scrollTop = scroll;
+  }
+
+  function agendaRow(ev, day) {
+    var row = el('div', 'row');
+    row.appendChild(el('div', 'when', timeOn(ev, day)));
+    var what = el('div', 'what', ev.title);
+    if (ev.color) what.style.borderColor = ev.color;
+    row.appendChild(what);
+    return row;
+  }
+
+  function gridStart() {
+    var first = view;
+    return plus(first, -((first.getDay() - settings.weekStart + 7) % 7));
+  }
+
+  function drawMonth() {
+    var now = new Date(), today = iso(now), start = gridStart();
+    var length = new Date(view.getFullYear(), view.getMonth() + 1, 0).getDate();
+    var lead = Math.round((view - start) / 86400000);
+    var weeks = Math.ceil((lead + length) / 7);
+    $('title').textContent = MONTHS[view.getMonth()] + ' ' + view.getFullYear();
+    $('back').hidden = view.getTime() === firstOfMonth(now).getTime();
+
+    var names = $('names'), grid = $('grid'), i;
+    names.textContent = '';
+    for (i = 0; i < 7; i++) {
+      var w = (i + Number(settings.weekStart)) % 7;
+      names.appendChild(el('div', 'head' + (w === 0 ? ' sun' : ''), DAYS[w].slice(0, 3)));
+    }
+    grid.textContent = '';
+    for (var r = 0; r < weeks; r++) {
+      var week = el('div', 'week');
+      for (i = 0; i < 7; i++) week.appendChild(cell(plus(start, r * 7 + i), today));
+      grid.appendChild(week);
+    }
+    fitLines();
+    fresh = null;
+  }
+
+  function cell(d, today) {
+    var day = iso(d), done = isDone(day), list = eventsOn(day);
+    var b = el('button', 'day' + (d.getMonth() !== view.getMonth() ? ' out' : '') + (day === today ? ' is-today' : '') + (done ? ' crossed' : ''));
+    b.setAttribute('data-day', day);
+    b.setAttribute('aria-label', nice(day) + (done ? ', crossed off' : '') + (list.length ? ', ' + list.length + (list.length === 1 ? ' item' : ' items') : ''));
+    b.appendChild(el('span', 'num' + (d.getDay() === 0 ? ' sun' : ''), d.getDate()));
+    list.forEach(function (ev) {
+      var line = el('span', 'line', (ev.allDay || ev.start < d.getTime() ? '' : clock(new Date(ev.start), true) + ' ') + ev.title);
+      if (ev.color) line.style.borderColor = ev.color;
+      b.appendChild(line);
+    });
+    if (done) b.appendChild(cross(d, day === fresh));
+    return b;
+  }
+
+  // Show only as many lines as fit, then "+2 more".
+  function fitLines() {
+    var cells = $('grid').querySelectorAll('.day');
+    if (!cells.length) return;
+    var rem = parseFloat(document.documentElement.style.fontSize);
+    var room = Math.max(0, Math.floor((cells[0].clientHeight - 2.9 * rem) / (1.35 * rem)));
+    for (var i = 0; i < cells.length; i++) {
+      var lines = cells[i].querySelectorAll('.line');
+      if (lines.length <= room) continue;
+      var keep = Math.max(0, room - 1);
+      for (var j = keep; j < lines.length; j++) cells[i].removeChild(lines[j]);
+      var more = el('span', 'more', keep ? '+' + (lines.length - keep) + ' more' : lines.length + ' items');
+      cells[i].insertBefore(more, cells[i].querySelector('.cross'));
+    }
+  }
+
+  // Two pen strokes, slightly different for each date.
+  function cross(d, animate) {
+    var ns = 'http://www.w3.org/2000/svg', svg = document.createElementNS(ns, 'svg');
+    var seed = d.getDate() * 7 + d.getMonth() * 3;
+    function j(n) { return ((seed * (n + 3) * 13) % 9) - 4; }
+    svg.setAttribute('viewBox', '0 0 100 100');
+    svg.setAttribute('preserveAspectRatio', 'none');
+    svg.setAttribute('class', 'cross' + (animate ? ' fresh' : ''));
+    svg.setAttribute('aria-hidden', 'true');
+    [
+      'M' + (12 + j(1)) + ' ' + (13 + j(2)) + ' Q' + (46 + j(3)) + ' ' + (55 + j(4)) + ' ' + (88 + j(5)) + ' ' + (87 + j(6)),
+      'M' + (87 + j(7)) + ' ' + (12 + j(8)) + ' Q' + (55 + j(9)) + ' ' + (45 + j(10)) + ' ' + (13 + j(11)) + ' ' + (88 + j(12))
+    ].forEach(function (path) {
+      var p = document.createElementNS(ns, 'path');
+      p.setAttribute('d', path);
+      svg.appendChild(p);
+    });
+    return svg;
+  }
+
+  function drawStatus() {
+    var n = queue.length, text, bad = false;
+    var waiting = n ? n + (n === 1 ? ' change' : ' changes') + ' waiting to send' : '';
+    if (settings.demo) text = 'Sample data. Open settings to connect your calendar.';
+    else if (!connected()) text = 'Not connected';
+    else if (problem) { text = problem + (waiting ? ' ' + waiting + '.' : ''); bad = true; }
+    else if (waiting) text = waiting;
+    else if (!home) text = 'Loading your calendar';
+    else text = 'Updated ' + clock(new Date(home.at)) + '. Tap a day to cross it off, hold it to add a note.';
+    $('status').textContent = text;
+    $('status').className = bad ? 'bad' : '';
+  }
+
+  function draw() {
+    drawToday();
+    drawMonth();
+    drawStatus();
+    if (openDay) drawSheet();
+  }
+
+  /* ---------- Changing things ---------- */
+
+  function push(op) {
+    op.id = Date.now().toString(36) + Math.random().toString(36).slice(2, 8);
+    if (settings.demo) { demoApply(op); draw(); return op; }
+    // A newer tap on the same day replaces one that has not been sent yet.
+    if (op.type === 'done') queue = queue.filter(function (q) { return q.sent || q.type !== 'done' || q.date !== op.date; });
+    queue.push(op);
+    save('queue', queue);
+    draw();
+    sync();
+    return op;
+  }
+
+  function setDone(day, value) {
+    if (value) fresh = day;
+    push({ type: 'done', date: day, value: value });
+  }
+
+  function tapDay(day) {
+    if (!connected()) return openSetup();
+    if (day > iso(new Date())) return openSheet(day);
+    var value = !isDone(day);
+    setDone(day, value);
+    toast(nice(day) + (value ? ' crossed off' : ' is open again'), 'Undo', function () { setDone(day, !value); });
+  }
+
+  /* ---------- Talking to the script ---------- */
+
+  function post(body, url, done) {
+    var x = new XMLHttpRequest();
+    x.open('POST', url);
+    // text/plain avoids a CORS preflight, which Apps Script cannot answer.
+    x.setRequestHeader('Content-Type', 'text/plain;charset=utf-8');
+    x.timeout = 60000;
+    x.onload = function () {
+      var r;
+      try { r = JSON.parse(x.responseText); } catch (e) { /* an HTML error page */ }
+      done(r || { ok: false, code: 'not_json', error: 'Google sent an error page. Check the web app address, or try later.' });
+    };
+    x.onerror = x.ontimeout = function () { done({ ok: false, code: 'network' }); };
+    x.send(JSON.stringify(body));
+  }
+
+  function range(month) {
+    return {
+      from: iso(new Date(month.getFullYear(), month.getMonth() - 1, 1)),
+      to: iso(new Date(month.getFullYear(), month.getMonth() + 2, 14))
+    };
+  }
+
+  function sync() {
+    if (settings.demo) { demoFill(); draw(); return; }
+    if (!connected()) return;
+    if (syncing) { again = true; return; }
+    syncing = true;
+    lastSync = Date.now();
+    var month = view, span = range(month), sent = queue.slice(0, 50), url = settings.url;
+    sent.forEach(function (op) { op.sent = true; });
+    post({ key: settings.key, from: span.from, to: span.to, ops: sent }, url, function (r) {
+      syncing = false;
+      if (url !== settings.url) return sync();
+      if (r.ok) accept(r);
+      else {
+        problem = r.code === 'network' ? (navigator.onLine === false ? 'No Wi-Fi. Showing the last calendar loaded.' : 'Can’t reach Google. Showing the last calendar loaded.')
+          : r.code === 'bad_key' ? 'The script refused the key. Open settings to fix it.'
+          : r.error;
+        again = false;
+      }
+      draw();
+      if (again) { again = false; sync(); }
+    });
+  }
+
+  function accept(r) {
+    problem = r.skipped && r.skipped.length ? 'Couldn’t read ' + r.skipped.join(', ') + '.' : '';
+    var finished = {}, failed = '';
+    (r.results || []).forEach(function (res) {
+      if (res.ok || !res.retry) finished[res.id] = true;
+      if (!res.ok) failed = res.error;
+    });
+    queue = queue.filter(function (op) { return !finished[op.id]; });
+    save('queue', queue);
+    var data = { from: r.from, to: r.to, done: r.done, events: r.events, at: Date.now() };
+    if (covers(data, iso(new Date()))) { home = data; save('home', home); } else away = data;
+    if (failed) toast('A change was not saved: ' + failed);
+  }
+
+  /* ---------- Day sheet ---------- */
+
+  function openSheet(day) {
+    if (!connected()) return openSetup();
+    openDay = day;
+    setKind('note');
+    $('text').value = '';
+    $('shade').hidden = $('sheet').hidden = false;
+    drawSheet();
+    $('sheet').scrollTop = 0;
+  }
+  function drawSheet() {
+    $('sheetTitle').textContent = nice(openDay);
+    $('sheetCross').hidden = openDay > iso(new Date());
+    $('sheetCross').textContent = isDone(openDay) ? 'Remove cross' : 'Cross off';
+    var box = $('items'), list = eventsOn(openDay);
+    box.textContent = '';
+    if (!list.length) box.appendChild(el('p', 'none', 'Nothing on this day yet.'));
+    list.forEach(function (ev) {
+      var row = agendaRow(ev, openDay);
+      if (ev.removable) {
+        var b = el('button', '', 'Remove');
+        b.setAttribute('aria-label', 'Remove ' + ev.title);
+        b.onclick = function () { push({ type: 'remove', event: ev.removable.event, cal: ev.removable.cal }); };
+        row.appendChild(b);
+      } else if (ev.pending) row.appendChild(el('span', 'none', 'Sending'));
+      box.appendChild(row);
+    });
+  }
+  function setKind(next) {
+    kind = next;
+    $('kindNote').setAttribute('aria-pressed', String(kind === 'note'));
+    $('kindReminder').setAttribute('aria-pressed', String(kind === 'reminder'));
+    $('timeBox').hidden = kind === 'note';
+    $('textLabel').textContent = kind === 'note' ? 'Note for this day' : 'Remind me to';
+    $('addBtn').textContent = kind === 'note' ? 'Add note' : 'Add reminder';
+  }
+  function closePanels() {
+    if (document.activeElement && document.activeElement.blur) document.activeElement.blur();
+    openDay = null;
+    $('shade').hidden = $('sheet').hidden = $('setup').hidden = true;
+  }
+
+  $('kindNote').onclick = function () { setKind('note'); };
+  $('kindReminder').onclick = function () { setKind('reminder'); };
+  $('sheetClose').onclick = $('setupClose').onclick = closePanels;
+  $('shade').onclick = function () { if (connected()) closePanels(); };
+  $('sheetCross').onclick = function () { setDone(openDay, !isDone(openDay)); };
+  $('addForm').onsubmit = function (e) {
+    e.preventDefault();
+    var text = $('text').value.trim();
+    if (!text) { $('text').focus(); return; }
+    var op = { type: kind, date: openDay, text: text };
+    if (kind === 'reminder') {
+      var t = ($('time').value || '09:00').split(':'), d = fromIso(openDay);
+      op.at = new Date(d.getFullYear(), d.getMonth(), d.getDate(), +t[0], +t[1]).getTime();
+      if (op.at < Date.now()) { toast('That time has already passed. Pick a later one.'); return; }
+    }
+    $('text').value = '';
+    $('text').blur();
+    push(op);
+  };
+
+  /* ---------- Settings ---------- */
+
+  var PREFS = ['weekStart', 'clock24', 'evening', 'nightFrom', 'nightTo'];
+
+  function openSetup() {
+    closePanels();
+    var live = settings.url && settings.key;
+    $('setupTitle').textContent = live ? 'Settings' : 'Connect your calendar';
+    $('connect').textContent = live ? 'Save' : 'Connect';
+    $('setupClose').hidden = !connected();
+    $('demo').hidden = !!connected();
+    $('url').value = settings.url;
+    $('key').value = settings.key;
+    PREFS.forEach(function (p) { $(p).value = settings[p]; });
+    $('setupMsg').hidden = true;
+    $('shade').hidden = $('setup').hidden = false;
+    $('setup').scrollTop = 0;
+  }
+  function readPrefs() { PREFS.forEach(function (p) { settings[p] = $(p).value || defaults[p]; }); }
+  function setupSays(text, bad) {
+    $('setupMsg').textContent = text;
+    $('setupMsg').className = 'msg' + (bad ? ' bad' : '');
+    $('setupMsg').hidden = false;
+  }
+
+  $('gear').onclick = openSetup;
+  $('demo').onclick = function () {
+    readPrefs();
+    settings.demo = true;
+    save('settings', settings);
+    closePanels();
+    theme();
+    sync();
+  };
+  $('setupForm').onsubmit = function (e) {
+    e.preventDefault();
+    var url = $('url').value.trim(), key = $('key').value.trim();
+    if (settings.demo && !url && !key) {          // only the display preferences changed
+      readPrefs(); save('settings', settings); closePanels(); theme(); draw();
+      return;
+    }
+    if (!/^https:\/\/script\.google\.com\/\S+\/exec$/.test(url)) {
+      return setupSays('The address should start with https://script.google.com and end with /exec.', true);
+    }
+    if (!key) return setupSays('Enter the key that setup() printed.', true);
+    setupSays('Checking the connection');
+    $('connect').disabled = true;
+    var span = range(new Date());
+    post({ key: key, from: span.from, to: span.to, ops: [] }, url, function (r) {
+      $('connect').disabled = false;
+      if (!r.ok) {
+        return setupSays(r.code === 'network'
+          ? 'No answer. Check the Wi-Fi, and check that the web app’s access is set to “Anyone”.'
+          : r.code === 'bad_key' ? 'The address works, but the key is wrong.' : r.error, true);
+      }
+      if (settings.demo) { home = away = null; queue = []; save('queue', queue); }
+      settings.demo = false;
+      settings.url = url;
+      settings.key = key;
+      readPrefs();
+      save('settings', settings);
+      view = firstOfMonth(new Date());
+      accept(r);
+      closePanels();
+      theme();
+      draw();
+    });
+  };
+
+  /* ---------- Toast ---------- */
+
+  var toastTimer;
+  function toast(text, action, run) {
+    var t = $('toast'), b = t.querySelector('button');
+    t.querySelector('span').textContent = text;
+    b.hidden = !action;
+    b.textContent = action || '';
+    b.onclick = function () { t.hidden = true; run(); };
+    t.hidden = false;
+    clearTimeout(toastTimer);
+    toastTimer = setTimeout(function () { t.hidden = true; }, 6000);
+  }
+
+  /* ---------- Touch: tap crosses off, hold opens the day ---------- */
+
+  var hold, held = false, downAt = null, grid = $('grid');
+  function dayOf(target) {
+    while (target && target !== grid) {
+      if (target.getAttribute && target.getAttribute('data-day')) return target.getAttribute('data-day');
+      target = target.parentNode;
+    }
+    return null;
+  }
+  function endHold() { clearTimeout(hold); }
+  grid.addEventListener('pointerdown', function (e) {
+    var day = dayOf(e.target);
+    held = false;
+    downAt = [e.clientX, e.clientY];
+    endHold();
+    if (day) hold = setTimeout(function () { held = true; openSheet(day); }, HOLD_MS);
+  });
+  grid.addEventListener('pointermove', function (e) {
+    if (downAt && Math.abs(e.clientX - downAt[0]) + Math.abs(e.clientY - downAt[1]) > 24) endHold();
+  });
+  ['pointerup', 'pointercancel', 'pointerleave'].forEach(function (n) { grid.addEventListener(n, endHold); });
+  grid.addEventListener('click', function (e) {
+    var day = dayOf(e.target);
+    if (day && !held) tapDay(day);
+    held = false;
+  });
+  // Lifting the finger after a hold lands on the shade; that must not close the sheet.
+  document.addEventListener('click', function (e) {
+    if (held) { held = false; e.stopPropagation(); e.preventDefault(); }
+  }, true);
+  document.addEventListener('contextmenu', function (e) {
+    if (e.target.tagName !== 'INPUT') e.preventDefault();
+  });
+
+  function go(months) {
+    view = months === 0 ? firstOfMonth(new Date()) : new Date(view.getFullYear(), view.getMonth() + months, 1);
+    draw();
+    if (months !== 0) sync();
+  }
+  $('prev').onclick = function () { go(-1); };
+  $('next').onclick = function () { go(1); };
+  $('back').onclick = function () { go(0); };
+
+  /* ---------- Clock, evening, night ---------- */
+
+  function minutes(text) { var p = text.split(':'); return p[0] * 60 + +p[1]; }
+  function between(now, from, to) { return from <= to ? now >= from && now < to : now >= from || now < to; }
+  function nowMinutes() { var d = new Date(); return d.getHours() * 60 + d.getMinutes(); }
+  function isNight() {
+    return settings.nightFrom !== settings.nightTo && between(nowMinutes(), minutes(settings.nightFrom), minutes(settings.nightTo));
+  }
+  function theme() {
+    var dark = between(nowMinutes(), minutes(settings.evening), Math.max(minutes(settings.nightTo), 360));
+    document.documentElement.className = (dark ? 'evening ' : '') + (portrait ? 'portrait' : '');
+    var night = isNight() && connected() && Date.now() - lastTouch > NIGHT_WAKE_MS;
+    $('night').hidden = !night;
+  }
+  // The dim clock and the page itself move a little, so nothing stays in one spot for weeks.
+  function drift() {
+    var n = Math.floor(Date.now() / 60000), c = $('night').firstElementChild;
+    c.textContent = clock(new Date());
+    c.style.left = 5 + (n * 17) % 60 + '%';
+    c.style.top = 8 + (n * 23) % 72 + '%';
+    var step = Math.floor(n / 3) % 8;
+    var x = [0, 3, 6, 6, 6, 3, 0, 0][step] - 3, y = [0, 0, 0, 3, 6, 6, 6, 3][step] - 3;
+    $('app').style.transform = 'translate(' + x + 'px,' + y + 'px)';
+  }
+
+  function tick() {
+    var now = new Date(), minute = now.getHours() + ':' + now.getMinutes(), day = iso(now);
+    if (Date.now() - lastTouch > IDLE_MS) {
+      if (view.getTime() !== firstOfMonth(now).getTime()) { view = firstOfMonth(now); draw(); }
+      if (openDay && !$('text').value) closePanels();
+    }
+    theme();
+    if (minute !== lastMinute) {
+      lastMinute = minute;
+      drift();
+      if (day !== lastDay) {
+        if (lastDay) view = firstOfMonth(now);
+        lastDay = day;
+        draw();
+      } else drawToday();
+      var due = Date.now() - lastSync >= SYNC_MINUTES * 60000 - 5000;
+      if (due && (queue.length || $('night').hidden)) sync();
+    }
+  }
+
+  // The first touch at night only wakes the page, so it can't cross off a day by accident.
+  $('night').addEventListener('click', function () { lastTouch = Date.now(); theme(); draw(); sync(); });
+  document.addEventListener('pointerdown', function () {
+    held = false;
+    if ($('night').hidden) lastTouch = Date.now();
+  }, true);
+  window.addEventListener('online', sync);
+
+  /* ---------- Size ---------- */
+
+  var portrait = false, width = 0;
+  function size() {
+    var w = window.innerWidth, h = window.innerHeight;
+    // The on-screen keyboard shortens the window. Ignore that, or everything would shrink.
+    if (w === width && document.activeElement && document.activeElement.tagName === 'INPUT') return;
+    width = w;
+    portrait = h > w;
+    var scale = portrait ? Math.min(w / 800, h / 1200) : Math.min(w / 1280, h / 760);
+    document.documentElement.style.fontSize = Math.max(8, 16 * scale) + 'px';
+    document.body.style.height = h + 'px';
+    theme();
+    draw();
+  }
+  window.addEventListener('resize', size);
+
+  /* ---------- Sample data ---------- */
+
+  function demoFill() {
+    if (home && home.demo && covers(home, iso(view))) return;
+    var now = new Date(), events = [], done = [], n = 0;
+    function at(off, h, m, len, title, color) {
+      var d = plus(now, off), s = new Date(d.getFullYear(), d.getMonth(), d.getDate(), h, m).getTime();
+      events.push({ title: title, start: s, end: s + len * 60000, color: color });
+    }
+    function all(off, title, color, length) {
+      events.push({ title: title, allDay: true, from: iso(plus(now, off)), to: iso(plus(now, off + (length || 0))), color: color });
+    }
+    at(0, 10, 0, 30, 'Team stand-up', '#3f7cc4'); at(0, 18, 30, 60, 'Gym', '#3d9970');
+    at(1, 14, 0, 60, 'Project review', '#3f7cc4'); all(2, 'Pay electricity bill', '#8b9097');
+    at(3, 11, 0, 45, 'Dentist', '#3d9970'); at(3, 13, 0, 30, 'Lunch with Sam', '#3d9970'); at(3, 16, 0, 30, 'Call the bank', '#8b9097'); at(3, 19, 0, 90, 'Film night', '#3d9970');
+    all(8, 'Weekend trip', '#c77b2b', 2); at(12, 9, 30, 60, 'Car service', '#3d9970'); all(15, 'Rent due', '#8b9097');
+    for (n = 1; n < 12; n++) done.push(iso(plus(now, -n)));
+    home = { demo: true, from: '2000-01-01', to: '2099-12-31', done: done, events: events, at: Date.now() };
+  }
+  function demoApply(op) {
+    demoFill();
+    if (op.type === 'done') {
+      home.done = home.done.filter(function (d) { return d !== op.date; });
+      if (op.value) home.done.push(op.date);
+    } else if (op.type === 'remove') {
+      home.events = home.events.filter(function (ev) { return !ev.removable || ev.removable.event !== op.event; });
+    } else {
+      var ev = { title: op.text, removable: { event: op.id, cal: 'log' } };
+      if (op.type === 'note') { ev.allDay = true; ev.from = ev.to = op.date; } else { ev.start = op.at; ev.end = op.at + 900000; }
+      home.events.push(ev);
+    }
+  }
+
+  /* ---------- Start ---------- */
+
+  // Anything marked as sent before a restart may not have arrived; resending is safe.
+  queue.forEach(function (op) { op.sent = false; });
+  size();
+  tick();
+  if (connected()) sync(); else openSetup();
+  setInterval(tick, 2000);
+})();
+</script>
+</body>
+</html>

@@ -1,0 +1,14 @@
+# Wall calendar
+
+A Google Calendar dashboard for an old wall-mounted Android tablet. Tap a day to cross it off; hold it to add a note or a reminder.
+
+- `index.html`: the page, published with GitHub Pages and opened in Fully Kiosk Browser.
+- `sw.js`: keeps a copy of the page so it opens without Wi-Fi.
+- `apps-script/Code.gs`: the script that reads and writes Google Calendar. Paste it into a project at script.google.com; it is not deployed from here.
+
+**Never commit the web app address or the key.** They are entered on the tablet and stay there.
+
+## Updating
+
+- **Page:** push to `main`. The tablet checks every 10 minutes and reloads once nobody has touched it for a minute.
+- **Script:** paste the new `Code.gs` into the Apps Script editor, then Deploy > Manage deployments > Edit > New version. The address stays the same.
