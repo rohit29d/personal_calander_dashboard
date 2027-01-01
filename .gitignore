@@ -1,0 +1,8 @@
+node_modules/
+
+# Anything that might hold the web app address or key
+.env*
+*.local
+secrets*
+.clasp.json
+.clasprc.json
