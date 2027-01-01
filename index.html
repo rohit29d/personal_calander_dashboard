@@ -203,9 +203,10 @@ input, select { width: 100%; height: 3.25rem; padding: 0 .9rem; font-size: 1.15r
     <div class="pair">
       <div><label for="weekStart">Week starts on</label><select id="weekStart"><option value="0">Sunday</option><option value="1">Monday</option></select></div>
       <div><label for="clock24">Clock</label><select id="clock24"><option value="0">12-hour</option><option value="1">24-hour</option></select></div>
+      <div><label for="look">Colours</label><select id="look"><option value="dark">Always dark</option><option value="light">Always light</option><option value="auto">Dark in the evening</option></select></div>
     </div>
     <div class="pair">
-      <div><label for="evening">Dark colours from</label><input id="evening" type="time"></div>
+      <div id="eveningBox"><label for="evening">Dark colours from</label><input id="evening" type="time"></div>
       <div><label for="nightFrom">Black screen from</label><input id="nightFrom" type="time"></div>
       <div><label for="nightTo">Until</label><input id="nightTo" type="time"></div>
     </div>
@@ -293,7 +294,7 @@ input, select { width: 100%; height: 3.25rem; padding: 0 .9rem; font-size: 1.15r
   /* ---------- State ---------- */
 
   var settings = load('settings', {});
-  var defaults = { url: '', key: '', demo: false, weekStart: 0, clock24: 0, evening: '19:00', nightFrom: '23:00', nightTo: '06:00' };
+  var defaults = { url: '', key: '', demo: false, weekStart: 0, clock24: 0, look: 'dark', evening: '19:00', nightFrom: '23:00', nightTo: '06:00' };
   for (var k in defaults) if (settings[k] === undefined) settings[k] = defaults[k];
 
   var home = load('home', null);   // last answer that covers today, kept for when Wi-Fi is down
@@ -646,7 +647,7 @@ input, select { width: 100%; height: 3.25rem; padding: 0 .9rem; font-size: 1.15r
 
   /* ---------- Settings ---------- */
 
-  var PREFS = ['weekStart', 'clock24', 'evening', 'nightFrom', 'nightTo'];
+  var PREFS = ['weekStart', 'clock24', 'look', 'evening', 'nightFrom', 'nightTo'];
 
   function openSetup() {
     closePanels();
@@ -658,10 +659,13 @@ input, select { width: 100%; height: 3.25rem; padding: 0 .9rem; font-size: 1.15r
     $('url').value = settings.url;
     $('key').value = settings.key;
     PREFS.forEach(function (p) { $(p).value = settings[p]; });
+    showEvening();
     $('setupMsg').hidden = true;
     $('shade').hidden = $('setup').hidden = false;
     $('setup').scrollTop = 0;
   }
+  function showEvening() { $('eveningBox').hidden = $('look').value !== 'auto'; }
+  $('look').onchange = showEvening;
   function readPrefs() { PREFS.forEach(function (p) { settings[p] = $(p).value || defaults[p]; }); }
   function setupSays(text, bad) {
     $('setupMsg').textContent = text;
@@ -780,7 +784,7 @@ input, select { width: 100%; height: 3.25rem; padding: 0 .9rem; font-size: 1.15r
     return settings.nightFrom !== settings.nightTo && between(nowMinutes(), minutes(settings.nightFrom), minutes(settings.nightTo));
   }
   function theme() {
-    var dark = between(nowMinutes(), minutes(settings.evening), Math.max(minutes(settings.nightTo), 360));
+    var dark = settings.look === 'dark' || settings.look === 'auto' && between(nowMinutes(), minutes(settings.evening), Math.max(minutes(settings.nightTo), 360));
     document.documentElement.className = (dark ? 'evening ' : '') + (portrait ? 'portrait' : '');
     var night = isNight() && connected() && Date.now() - lastTouch > NIGHT_WAKE_MS;
     $('night').hidden = !night;
