@@ -16,6 +16,8 @@ The title decides the kind, so they can also be added from a phone or PC:
 - Any title with the word `deadline`, such as `Deadline: tax return`, gets a red ring round its date.
 - Anything with a time strikes itself once that time has passed.
 
+Dots in the month: task yellow, deadline red, note blue, reminder green, any other event grey. `Note:` and `Reminder:` at the start of a title work too.
+
 Striking by hand puts `✓` in front of the title in Google Calendar.
 
 Fonts: [Chicle](https://fonts.google.com/specimen/Chicle) and [Grandstander](https://fonts.google.com/specimen/Grandstander), both under the SIL Open Font License, embedded in `index.html`.
