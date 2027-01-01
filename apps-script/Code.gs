@@ -63,6 +63,7 @@ function doPost(e) {
     });
     var data = read_(req.from, req.to);
     data.ok = true;
+    data.version = 2;   // lets the page tell whether this script knows tasks and deadlines
     data.results = results;
     return json_(data);
   } catch (err) {
@@ -79,6 +80,9 @@ function apply_(op) {
   if (op.type === 'done') return setDone_(parseDate_(op.date), op.value === true);
   if (op.type === 'note') return addNote_(op);
   if (op.type === 'reminder') return addReminder_(op);
+  if (op.type === 'task') return addItem_(op, 'Task: ');
+  if (op.type === 'deadline') return addItem_(op, 'Deadline: ');
+  if (op.type === 'strike') return strike_(op);
   if (op.type === 'remove') return remove_(op);
   throw invalid_('Unknown change.');
 }
@@ -95,6 +99,45 @@ function addNote_(op) {
   var cal = dayLog_();
   if (alreadyAdded_(cal.getEventsForDay(day), op.id)) return;
   cal.createAllDayEvent(text_(op.text), day).setTag('kiosk', String(op.id));
+}
+
+// With a time it goes in the main calendar and notifies the phone.
+// Without one it lasts all day: deadlines in the main calendar, tasks in the day log.
+function addItem_(op, prefix) {
+  var text = prefix + text_(op.text);
+  if (op.at) return addReminder_({ id: op.id, at: op.at, text: text });
+  var day = parseDate_(op.date);
+  var cal = op.type === 'task' ? dayLog_() : CalendarApp.getDefaultCalendar();
+  if (alreadyAdded_(cal.getEventsForDay(day), op.id)) return;
+  cal.createAllDayEvent(text, day).setTag('kiosk', String(op.id));
+}
+
+// Striking puts a tick in front of the title, so it shows on the phone too.
+function strike_(op) {
+  var ev = find_(op);
+  if (!ev) throw invalid_('That item is no longer in the calendar.');
+  if (!canStrike_(ev)) throw invalid_('That item can only be changed in Google Calendar.');
+  var title = ev.getTitle().replace(/^✓\s*/, '');
+  ev.setTitle(op.value === true ? '✓ ' + title : title);
+}
+
+// Only tasks and deadlines, and never events shared with guests, who would see the change.
+function canStrike_(ev) {
+  return /\bdeadline\b|^(✓\s*)?(task|to-?do)\s*:/i.test(ev.getTitle()) && !ev.getGuestList().length;
+}
+
+// Repeating events share one id, so the start must match as well.
+function find_(op) {
+  var cal = op.cal === 'log' ? dayLog_() : CalendarApp.getDefaultCalendar();
+  if (!op.date) return cal.getEventById(String(op.event));
+  var from = parseDate_(op.date), to = parseDate_(op.date);
+  from.setDate(from.getDate() - 1);
+  to.setDate(to.getDate() + 2);
+  return cal.getEvents(from, to).filter(function (ev) {
+    if (ev.getId() !== op.event) return false;
+    return op.at ? ev.getStartTime().getTime() === Number(op.at)
+      : ev.isAllDayEvent() && day_(ev.getAllDayStartDate()) === op.date;
+  })[0] || null;
 }
 
 function addReminder_(op) {
@@ -115,8 +158,7 @@ function addReminder_(op) {
 
 // Only removes what the tablet itself added. Everything else is off limits.
 function remove_(op) {
-  var cal = op.cal === 'log' ? dayLog_() : CalendarApp.getDefaultCalendar();
-  var ev = cal.getEventById(String(op.event));
+  var ev = find_(op);
   if (!ev) return;
   if (!ev.getTag('kiosk')) throw invalid_('Only items added on the tablet can be removed there.');
   ev.deleteEvent();
@@ -175,6 +217,7 @@ function read_(fromText, toText) {
       if (own && ev.getTag('kiosk')) {
         item.removable = { event: ev.getId(), cal: isLog ? 'log' : 'main' };
       }
+      if (own && canStrike_(ev)) item.strike = { event: ev.getId(), cal: isLog ? 'log' : 'main' };
       events.push(item);
     });
   }
